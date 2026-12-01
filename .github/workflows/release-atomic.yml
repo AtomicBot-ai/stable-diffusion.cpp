@@ -37,6 +37,14 @@ on:
         required: false
         default: all
         type: string
+      macos_runner:
+        description: "Hosted Apple Silicon image for the macOS build and its smoke test"
+        type: choice
+        options:
+          - macos-latest
+          - macos-15
+          - macos-26
+        default: macos-latest
       publish:
         description: "Create the release of that tag in this repository"
         required: false
@@ -221,7 +229,7 @@ jobs:
   macos-arm64:
     needs: [prepare, patches]
     if: contains(needs.prepare.outputs.selected, ',macos-arm64,')
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner }}
     timeout-minutes: 120
     env:
       SHORT: ${{ needs.prepare.outputs.short }}
@@ -1049,7 +1057,7 @@ jobs:
   smoke-macos:
     needs: [prepare, macos-arm64]
     if: always() && needs.macos-arm64.result == 'success'
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner }}
     timeout-minutes: 60
     steps:
       - name: Clone Atomic build files

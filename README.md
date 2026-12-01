@@ -58,7 +58,7 @@ API and command-line option may change frequently.***
     - [Qwen Image 2.1](./docs/models/qwen_image_2.1.md)
     - [PiD](./docs/models/pid.md)
     - [LongCat Image](./docs/models/longcat_image.md)
-    - [Z-Image](./docs/models/z_image.md)
+    - [Z-Image](./docs/models/z_image.md), including [DGL ControlNet](./docs/models/z_image.md#controlnet)
     - [Z-Image L2P](./docs/models/z_image_l2p.md)
     - [MiniT2I](./docs/models/minit2i.md)
     - [P-H3-Image](./docs/models/p_h3_image.md)
@@ -85,6 +85,7 @@ API and command-line option may change frequently.***
     - [Mage-Flow-Edit](./docs/models/mage_flow.md#image-editing)
     - [LLaDA-Image Edit](./docs/models/llada_image.md#image-editing)
     - [Fibo 2.0 Dev / Edit Turbo](./docs/models/fibo2.md#fibo-20-edit-turbo)
+    - [MOSS-Image Edit](./docs/models/moss_image.md#moss-image-edit)
   - Video Models
     - [Wan2.1/Wan2.2](./docs/models/wan.md)
     - [MiniMax-H3](./docs/models/minimax_h3.md)
@@ -99,6 +100,7 @@ API and command-line option may change frequently.***
   - Control Net support with SD 1.5
   - [ADetailer](./docs/models/adetailer.md)
   - LoRA support, same as [stable-diffusion-webui](https://github.com/AUTOMATIC1111/stable-diffusion-webui/wiki/Features#lora)
+  - [Textual inversion embeddings](./docs/embeddings.md) for SD 1.x/2.x/SDXL via `--embd-dir` and `<embedding:...>` tags
   - Latent Consistency Models support (LCM/LCM-LoRA)
   - Faster and memory efficient latent decoding with [TAESD](./docs/models/taesd.md)
   - Upscale images generated with [ESRGAN](./docs/models/esrgan.md)
@@ -213,6 +215,7 @@ Browse the [documentation index](./docs/README.md) or jump to a topic:
 - [Getting started: build, Docker, CLI, and server](./docs/README.md#get-started)
 - [Models and components](./docs/models/README.md)
 - [Generation and inputs](./docs/README.md#generation-and-inputs)
+- [DGL generation scripts](./docs/dgl.md)
 - [Devices and performance](./docs/README.md#devices-and-performance)
 - [Weights and quantization](./docs/README.md#weights-and-quantization)
 - [Troubleshooting](./docs/troubleshooting.md)

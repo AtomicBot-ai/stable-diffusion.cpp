@@ -15,3 +15,4 @@ Current series:
 | --- | --- |
 | `0001-export-libwebm-symbols-for-clang-on-windows.patch` | clang for Windows does not set `MSVC`, so libwebm's DLL exported nothing and `sd-cli`/`sd-server` failed to link. |
 | `0002-map-explicit-cpu-models-on-macos.patch` | On macOS, CPU-only generation maps compatible weights from the model files. Copying them into RAM could stop FLUX.2 Klein on machines where the published engine works. |
+| `0003-preserve-memory-failure-diagnostics.patch` | Released cores recognize hard device and host budget refusals by their diagnostics and can retry with CPU offload. |

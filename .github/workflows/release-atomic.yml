@@ -222,7 +222,7 @@ jobs:
     needs: [prepare, patches]
     if: contains(needs.prepare.outputs.selected, ',macos-arm64,')
     runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       SHORT: ${{ needs.prepare.outputs.short }}
     steps:
@@ -255,7 +255,7 @@ jobs:
       # Upstream's flags: a universal binary whose x86_64 slice targets AVX2.
       - name: Build
         run: |
-          cmake -S . -B build -DGGML_AVX2=ON -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DSD_BUILD_SHARED_LIBS=ON \
+          cmake -S . -B build -DGGML_AVX2=ON -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DSD_BUILD_SHARED_LIBS=ON -DSD_BUILD_BORINGSSL=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
 
@@ -264,7 +264,9 @@ jobs:
           set -euo pipefail
           cp ggml/LICENSE build/bin/ggml.txt
           cp LICENSE build/bin/stable-diffusion.cpp.txt
-          for f in sd-cli sd-server; do lipo -archs "build/bin/$f" | tee /dev/stderr | grep -q arm64; done
+          # Tags predating TLS support do not generate a BoringSSL license.
+          if [ -f cmake/boringssl.cmake ]; then cp build/boringssl.txt build/bin/; fi
+          for f in sd-cli sd-server; do lipo "build/bin/$f" -verify_arch arm64 x86_64; done
           # otool prints a "<file> (architecture ...):" header per slice of a universal binary.
           bad="$(for f in build/bin/sd-cli build/bin/sd-server build/bin/*.dylib; do otool -L "$f" | grep -v ':$' | awk '{print $1}'; done \
             | grep -v -E '^(/usr/lib/|/System/Library/|@rpath/|@loader_path/|@executable_path/)' | sort -u || true)"
@@ -280,6 +282,33 @@ jobs:
           path: ${{ env.ASSET }}
           if-no-files-found: error
           retention-days: 14
+
+      # A second hosted Mac can time out in the queue after the first has produced a valid archive.
+      - name: Unpack
+        run: |
+          mkdir -p "$RUNNER_TEMP/sd"
+          unzip -q "$ASSET" -d "$RUNNER_TEMP/sd"
+          ls -l "$RUNNER_TEMP/sd"
+      - uses: actions/cache@v4
+        with:
+          path: ~/sd-smoke-model
+          key: sd-smoke-${{ runner.os }}-${{ env.SMOKE_MODEL_SHA256 }}
+      # The runner's GPU is an "Apple Paravirtual device" (MTLGPUFamilyApple5, no simdgroup
+      # reduction): ggml's Metal kernels crash on it, and upstream's own build does the same. Metal
+      # is checked on real Apple Silicon; here the archive, its loader and sd-server run on the CPU.
+      - name: Smoke
+        run: |
+          python3 _atomic/atomic/ci/smoke.py --dir "$RUNNER_TEMP/sd" \
+            --model "$HOME/sd-smoke-model/sd_turbo-f16-q8_0.gguf" \
+            --model-url "$SMOKE_MODEL_URL" --model-sha256 "$SMOKE_MODEL_SHA256" \
+            --backend cpu --out "$RUNNER_TEMP/smoke.png"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-macos-arm64
+          path: ${{ runner.temp }}/smoke.png
+          if-no-files-found: ignore
+          retention-days: 7
 
   # ----------------------------------------------------------------------------------- Linux
   linux:
@@ -598,7 +627,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          $common = @('-DGGML_NATIVE=OFF', '-DSD_BUILD_SHARED_LIBS=ON', '-DSD_BUILD_SHARED_GGML_LIB=ON',
+          $common = @('-DGGML_NATIVE=OFF', '-DSD_BUILD_BORINGSSL=ON', '-DSD_BUILD_SHARED_LIBS=ON', '-DSD_BUILD_SHARED_GGML_LIB=ON',
                       '-DGGML_BACKEND_DL=ON', '-DGGML_CPU_ALL_VARIANTS=ON',
                       '-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache')
           # @(...): a one-element result would otherwise unroll to a string, and splatting a string
@@ -728,6 +757,7 @@ jobs:
             -G "Unix Makefiles" `
             -DCMAKE_PREFIX_PATH="${env:HIP_PATH}" `
             -DSD_HIPBLAS=ON `
+            -DSD_BUILD_BORINGSSL=ON `
             -DSD_BUILD_SHARED_LIBS=ON `
             -DGGML_NATIVE=OFF `
             -DCMAKE_C_COMPILER="${env:HIP_PATH}\lib\llvm\bin\clang.exe" `
@@ -1046,51 +1076,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  smoke-macos:
-    needs: [prepare, macos-arm64]
-    if: always() && needs.macos-arm64.result == 'success'
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - name: Clone Atomic build files
-        uses: actions/checkout@v4
-        with:
-          sparse-checkout: atomic
-      - uses: actions/download-artifact@v4
-        with:
-          name: archive-macos-arm64
-          path: dist
-      - name: Unpack
-        run: |
-          mkdir -p "$RUNNER_TEMP/sd"
-          unzip -q dist/*.zip -d "$RUNNER_TEMP/sd"
-          ls -l "$RUNNER_TEMP/sd"
-      - uses: actions/cache@v4
-        with:
-          path: ~/sd-smoke-model
-          key: sd-smoke-${{ runner.os }}-${{ env.SMOKE_MODEL_SHA256 }}
-      # The runner's GPU is an "Apple Paravirtual device" (MTLGPUFamilyApple5, no simdgroup
-      # reduction): ggml's Metal kernels crash on it, and upstream's own build does the same. Metal
-      # is checked on real Apple Silicon; here the archive, its loader and sd-server run on the CPU.
-      - name: Smoke
-        run: |
-          python3 atomic/ci/smoke.py --dir "$RUNNER_TEMP/sd" \
-            --model "$HOME/sd-smoke-model/sd_turbo-f16-q8_0.gguf" \
-            --model-url "$SMOKE_MODEL_URL" --model-sha256 "$SMOKE_MODEL_SHA256" \
-            --backend cpu --out "$RUNNER_TEMP/smoke.png"
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-macos-arm64
-          path: ${{ runner.temp }}/smoke.png
-          if-no-files-found: ignore
-          retention-days: 7
-
   # ----------------------------------------------------------------------------------- Release
   release:
     if: inputs.publish && needs.prepare.outputs.all == 'true'
     needs: [prepare, macos-arm64, linux, windows-x64, windows-rocm-x64, windows-arm64-cpu,
-            windows-arm64-cuda13, smoke-linux, smoke-windows, smoke-macos]
+            windows-arm64-cuda13, smoke-linux, smoke-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

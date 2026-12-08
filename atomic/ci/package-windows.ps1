@@ -44,6 +44,9 @@ if ($BinDir) {
   Get-ChildItem $BinDir -Directory | ForEach-Object { Copy-Item $_.FullName $OutDir -Recurse -Force }
   Copy-Item ggml\LICENSE (Join-Path $OutDir 'ggml.txt')
   Copy-Item LICENSE (Join-Path $OutDir 'stable-diffusion.cpp.txt')
+  if ($Arch -eq 'x64' -and (Test-Path 'cmake/boringssl.cmake')) {
+    Copy-Item (Join-Path $BinDir '..\boringssl.txt') $OutDir
+  }
 }
 foreach ($required in 'sd-cli.exe', 'sd-server.exe', 'stable-diffusion.dll') {
   if (-not (Test-Path (Join-Path $OutDir $required))) { throw "$required is missing from $OutDir" }

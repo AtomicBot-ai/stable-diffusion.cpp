@@ -106,4 +106,11 @@ if(SD_WEBM AND NOT SD_USE_SYSTEM_WEBM)
     target_compile_features(webm PRIVATE cxx_std_17)
 
     target_include_directories(webm INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/libwebm)
+
+    # libwebm turns on CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS only when MSVC is set, which a
+    # clang build targeting *-windows-msvc does not set; as a DLL it would then export
+    # nothing and sd-cli/sd-server fail to link against mkvmuxer.
+    if(WIN32 AND BUILD_SHARED_LIBS)
+        set_target_properties(webm PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    endif()
 endif()

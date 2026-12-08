@@ -885,6 +885,17 @@ sd_status_t sd::api::resolve(const sd_opt_t* params, Operation operation, OptCon
             return error(SD_STATUS_UNSUPPORTED, entry.first.c_str(), "parameter does not apply to this operation");
         spec->apply(entry.second, config);
     }
+#ifdef __APPLE__
+    if (operation == Context && config.context.backend && !is_set(params, "enable_mmap") && !is_set(params, "params_backend")) {
+        SDBackendAssignment assignment;
+        if (sd_parse_backend_assignment(config.context.backend, &assignment, nullptr) &&
+            assignment.default_name == "cpu" &&
+            std::all_of(assignment.module_names.begin(), assignment.module_names.end(), [](const auto& module) { return module.second == "cpu"; })) {
+            // CPU inference can use file-backed weights without a second full-size allocation in RAM.
+            config.context.enable_mmap = true;
+        }
+    }
+#endif
     const auto& cache = operation == Video ? config.video.cache : config.image.cache;
     if ((operation == Image || operation == Video) && cache.mode != SD_CACHE_DISABLED && cache.start_percent >= cache.end_percent)
         return error(SD_STATUS_INVALID_ARGUMENT, "cache", "start_percent must precede end_percent");

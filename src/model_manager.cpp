@@ -1466,7 +1466,7 @@ bool ModelManager::ensure_host_capacity(size_t pending, const std::vector<Tensor
     const char* reason = policy == HostCapacityPolicy::Required && fits_configured_limit
                              ? "Insufficient reported host memory for scheduler metadata"
                              : "Configured host weight limit exceeded";
-    host_memory_error_ = std::string(reason) + ". Requested " + std::to_string(pending) +
+    host_memory_error_ = std::string("Out of memory: ") + reason + ". Requested " + std::to_string(pending) +
                          " bytes, " + std::to_string(available) + " bytes available, " +
                          std::to_string(resident) + " bytes resident";
     if (max_ram_bytes_)

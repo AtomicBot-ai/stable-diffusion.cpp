@@ -1020,8 +1020,9 @@ namespace sd {
         const auto budget_bytes  = available.available_budget_bytes == SIZE_MAX
                                        ? std::string("unlimited")
                                        : sd_format("%.2f MB", available.available_budget_bytes / (1024.0 * 1024.0));
-        auto message             = sd_format("device memory precheck on %s: need %.2f MB device / %.2f MB budget, available %s device / %s budget",
-                                             ggml_backend_name(request.compute_backend),
+        const char* description  = budget_allows ? "device memory precheck" : "execution engine cannot make enough memory available";
+        auto message             = sd_format("%s on %s: need %.2f MB device / %.2f MB budget, available %s device / %s budget",
+                                             description, ggml_backend_name(request.compute_backend),
                                              available.required_device_bytes / (1024.0 * 1024.0),
                                              available.required_budget_bytes / (1024.0 * 1024.0), device_bytes.c_str(), budget_bytes.c_str());
         if (budget_allows) {

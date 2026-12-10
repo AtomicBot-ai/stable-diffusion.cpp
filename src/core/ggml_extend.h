@@ -12,6 +12,16 @@
 
 struct GGMLRunnerContext;
 
+// SAGE, INT8, and SOL use the selected CUDA kernel where supported and flash
+// attention for the remaining layers.
+enum class SDAttentionType {
+    DEFAULT,
+    FLASH,
+    SAGE,
+    INT8,
+    SOL,
+};
+
 constexpr uint32_t GGML_PRECISION_F32_VULKAN = 1u << 0;
 constexpr uint32_t GGML_PRECISION_F32_ROCM   = 1u << 1;
 
@@ -191,11 +201,12 @@ ggml_tensor* ggml_ext_attention_ext(GGMLRunnerContext* runner_ctx,
                                     ggml_tensor* k,
                                     ggml_tensor* v,
                                     int64_t n_head,
-                                    ggml_tensor* mask     = nullptr,
-                                    bool skip_reshape     = false,
-                                    bool flash_attn       = false,
-                                    float kv_scale        = 1.0f,
-                                    bool* used_flash_attn = nullptr);
+                                    ggml_tensor* mask         = nullptr,
+                                    bool skip_reshape         = false,
+                                    SDAttentionType attn_type = SDAttentionType::DEFAULT,
+                                    float kv_scale            = 1.0f,
+                                    bool* used_flash_attn     = nullptr,
+                                    int64_t sol_exact_prefix  = 0);
 
 struct GGMLAttentionTile {
     ggml_tensor* input;  // contiguous rows of inputs[input_index]
@@ -269,22 +280,33 @@ ggml_tensor* ggml_ext_mul_mat_i8_tensorwise(GGMLRunnerContext* runner_ctx,
 
 ggml_tensor* ggml_ext_quantize_i8_convrot(GGMLRunnerContext* runner_ctx, ggml_tensor* input, int group_size);
 
-// Q/K: contiguous F32 [D, tokens, heads, batch], V: contiguous F16 in the same layout.
-// Output: F32 [D, query heads, query tokens, batch]. CUDA-only, unmasked inference.
+// Q/K/V: F32 or F16 [D, tokens, heads, batch] with contiguous rows and any higher strides.
+// Output: F32 [D, query heads, query tokens, batch]. CUDA-only inference. The optional
+// additive mask is contiguous F16 [key tokens, 1 or query tokens, planes, 1] with its
+// ggml_ext_sage_mask_class result; only the INT8 mode accepts it. v_scale scales V before
+// FP16 conversion and divides the output.
 ggml_tensor* ggml_ext_sage_attn(GGMLRunnerContext* runner_ctx,
                                 ggml_tensor* q,
                                 ggml_tensor* k,
                                 ggml_tensor* v,
                                 float scale,
-                                ggml_sage_attn_mode mode);
+                                ggml_sage_attn_mode mode,
+                                ggml_tensor* mask         = nullptr,
+                                ggml_tensor* mask_classes = nullptr,
+                                float v_scale             = 1.0f);
 
-// Noncausal Sol-Attn: contiguous F32 Q/K/V [128, tokens, heads, batch], output [128, heads, tokens, batch].
+// Block classes of a sage attention mask for query blocks of block_rows rows.
+ggml_tensor* ggml_ext_sage_mask_class(GGMLRunnerContext* runner_ctx, ggml_tensor* mask, int32_t block_rows);
+
+// Noncausal Sol-Attn: F32 Q/K/V [128, tokens, heads, batch] with contiguous rows.
+// Output: [128, heads, tokens, batch]. Blocks intersecting the key prefix are evaluated exactly.
 ggml_tensor* ggml_ext_sol_attn(GGMLRunnerContext* runner_ctx,
                                ggml_tensor* q,
                                ggml_tensor* k,
                                ggml_tensor* v,
                                float scale,
-                               float tau);
+                               float tau,
+                               int64_t exact_prefix);
 
 // Contiguous F32 Q [D*heads, W*H], K/V [D*kv_heads, W*H*planes].
 // Returns Q's layout, or nullptr when the backend has no compatible kernel.

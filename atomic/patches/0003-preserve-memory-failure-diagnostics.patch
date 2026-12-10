@@ -4,11 +4,11 @@ Keep the existing device marker on rejected allocations and identify host
 capacity refusals as out of memory. Advisory checks that proceed with
 allocation retain the upstream message.
 
-diff --git a/src/core/execution_engine.cpp b/src/core/execution_engine.cpp
-index 1d02287..8453877 100644
---- a/src/core/execution_engine.cpp
-+++ b/src/core/execution_engine.cpp
-@@ -1020,8 +1020,9 @@ namespace sd {
+diff --git a/src/weights/residency_capacity.cpp b/src/weights/residency_capacity.cpp
+index e97d98e..bdcfc6f 100644
+--- a/src/weights/residency_capacity.cpp
++++ b/src/weights/residency_capacity.cpp
+@@ -89,8 +89,9 @@ namespace sd::weights {
          const auto budget_bytes  = available.available_budget_bytes == SIZE_MAX
                                         ? std::string("unlimited")
                                         : sd_format("%.2f MB", available.available_budget_bytes / (1024.0 * 1024.0));
@@ -20,16 +20,12 @@ index 1d02287..8453877 100644
                                               available.required_device_bytes / (1024.0 * 1024.0),
                                               available.required_budget_bytes / (1024.0 * 1024.0), device_bytes.c_str(), budget_bytes.c_str());
          if (budget_allows) {
-diff --git a/src/model_manager.cpp b/src/model_manager.cpp
-index c06f3c4..df9253b 100644
---- a/src/model_manager.cpp
-+++ b/src/model_manager.cpp
-@@ -1466,7 +1466,7 @@ bool ModelManager::ensure_host_capacity(size_t pending, const std::vector<Tensor
-     const char* reason = policy == HostCapacityPolicy::Required && fits_configured_limit
-                              ? "Insufficient reported host memory for scheduler metadata"
-                              : "Configured host weight limit exceeded";
--    host_memory_error_ = std::string(reason) + ". Requested " + std::to_string(pending) +
-+    host_memory_error_ = std::string("Out of memory: ") + reason + ". Requested " + std::to_string(pending) +
-                          " bytes, " + std::to_string(available) + " bytes available, " +
-                          std::to_string(resident) + " bytes resident";
-     if (max_ram_bytes_)
+@@ -259,7 +260,7 @@ namespace sd::weights {
+         const char* reason = policy == HostCapacityPolicy::Required && fits_configured_limit
+                                  ? "Insufficient reported host memory for scheduler metadata"
+                                  : "Configured host weight limit exceeded";
+-        host_memory_error_ = std::string(reason) + ". Requested " + std::to_string(pending) +
++        host_memory_error_ = std::string("Out of memory: ") + reason + ". Requested " + std::to_string(pending) +
+                              " bytes, " + std::to_string(available) + " bytes available, " +
+                              std::to_string(resident) + " bytes resident";
+         if (max_ram_bytes_)

@@ -13,10 +13,11 @@
 
 using MediaResult = std::unique_ptr<sd_dgl_result_t, decltype(&sd_dgl_result_free)>;
 
-static MediaResult run_media(const std::string& source, const sd_dgl_input_t* inputs = nullptr, size_t count = 0) {
+static MediaResult run_media(const std::string& source, const sd_dgl_input_t* inputs = nullptr, size_t count = 0, bool log_execution_time = true) {
     std::unique_ptr<sd_dgl_ctx_t, decltype(&sd_dgl_ctx_free)> context(sd_dgl_ctx_create_once(), sd_dgl_ctx_free);
     sd_dgl_result_t* result = nullptr;
-    if (!context || sd_dgl_run(context.get(), source.c_str(), inputs, count, &result) != SD_STATUS_OK)
+    if (!context || (!log_execution_time && !sd_dgl_ctx_set(context.get(), "log_execution_time", "off")) ||
+        sd_dgl_run(context.get(), source.c_str(), inputs, count, &result) != SD_STATUS_OK)
         LOG_ERROR("media I/O failed: %s", sd_dgl_error());
     return MediaResult(result, sd_dgl_result_free);
 }
@@ -71,23 +72,6 @@ std::vector<std::string> media_output_formats(const char* kind) {
     return names;
 }
 
-std::optional<std::string> read_media_metadata(const std::string& path, const std::string& format, bool raw, bool brief, bool structural) {
-    const auto input  = media_path_input(path.c_str());
-    const auto source = std::string("fn main(path) { return media::read_metadata(path") +
-                        ", format=" + nlohmann::json(format).dump() +
-                        ", raw=" + (raw ? "true" : "false") +
-                        ", brief=" + (brief ? "true" : "false") +
-                        ", structural=" + (structural ? "true" : "false") + ") }";
-    const auto result = run_media(source, &input, 1);
-    if (!result)
-        return std::nullopt;
-    const char* text = nullptr;
-    size_t size      = 0;
-    if (sd_dgl_value_get_string(sd_dgl_result_root(result.get()), &text, &size) != SD_STATUS_OK)
-        return std::nullopt;
-    return std::string(text, size);
-}
-
 EncodedImageFormat encoded_image_format_from_path(const std::string& path) {
     auto ext = std::filesystem::u8path(path).extension().u8string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -125,7 +109,7 @@ bool write_image_to_file(const std::string& path, const uint8_t* image, int widt
     const sd_dgl_input_t inputs[] = {tensor_input("pixels", tensor.get()), media_path_input(path.c_str())};
     const auto source             = "fn main(pixels,path) { image::save(path, pixels, metadata=" + nlohmann::json(parameters).dump() +
                                     ", quality=" + std::to_string(std::clamp(quality, 1, 100)) + ") }";
-    return bool(run_media(source, inputs, 2));
+    return bool(run_media(source, inputs, 2, false));
 }
 
 static uint8_t* image_pixels(const MediaResult& result, int& width, int& height, int& channels, int expected_width, int expected_height, bool promote_gray) {
@@ -247,7 +231,7 @@ static MediaResult write_video(const char* filename, const std::string& format, 
         source << ", format=" << nlohmann::json(format).dump();
     source << ", quality=" << std::clamp(quality, 1, 100) << ", audio_format=\"pcm16\", metadata="
            << nlohmann::json(parameters).dump() << ") }";
-    return run_media(source.str(), inputs.data(), inputs.size());
+    return run_media(source.str(), inputs.data(), inputs.size(), filename == nullptr);
 }
 
 std::vector<uint8_t> create_video_from_sd_images_to_vector(const std::string& format, SDImage* images, int count, int fps, int quality, const SDAudio* audio, const std::string& parameters, std::string* mime_type, const sd_tensor_t* packed_frames) {
@@ -269,7 +253,7 @@ bool write_wav_to_file(const std::string& path, const float* samples, uint64_t c
     const sd_dgl_input_t inputs[] = {tensor_input("samples", tensor.get()), media_path_input(path.c_str())};
     const auto source             = "fn main(samples,path) { audio::save(path, { samples=samples, sample_rate=" +
                                     std::to_string(rate) + " }, format=\"pcm16\") }";
-    return bool(run_media(source, inputs, 2));
+    return bool(run_media(source, inputs, 2, false));
 }
 
 static bool read_audio_result(const MediaResult& result, std::vector<float>& samples, uint32_t& rate, uint32_t& channels) {

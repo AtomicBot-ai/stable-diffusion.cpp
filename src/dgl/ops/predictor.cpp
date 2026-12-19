@@ -311,7 +311,7 @@ namespace sd::dgl::ops {
                 };
                 auto* key   = input(kv.key);
                 auto* value = input(kv.value);
-                auto* image = ggml_ext_attention_ext(&ctx, query, key, value, heads, nullptr, false, ctx.flash_attn_enabled);
+                auto* image = ggml_ext_attention_ext(&ctx, query, key, value, heads, nullptr, false, ctx.attn_type);
                 output      = ggml_add(ctx.ggml_ctx, output, ggml_scale(ctx.ggml_ctx, image, strength));
             }
             return output;
@@ -552,7 +552,13 @@ namespace sd::dgl::ops {
         }
 
         Tensor<float> to_denoised(const models::DiffusionPrediction& prediction, const Tensor<float>& raw) const {
-            return x_ * prediction.skip_scale + raw * prediction.output_scale;
+            if (raw.shape() != x_.shape())
+                return x_ * prediction.skip_scale + raw * prediction.output_scale;
+            Tensor<float> result(x_.shape());
+            tensor_for_each(result.numel(), [&](int64_t i) {
+                result.data()[i] = x_.data()[i] * prediction.skip_scale + raw.data()[i] * prediction.output_scale;
+            });
+            return result;
         }
 
         const Tensor<float>& denoised(Result& result) const {

@@ -47,15 +47,28 @@ namespace sd::api {
             if (!selected.empty())
                 options[key] = selected;
         }
-        auto flash = module_option(settings.flash_attn_mode, module, sd_parse_flash_attention_assignment);
-        if (flash.empty()) {
-            if (settings.flash_attn)
-                flash = "on";
-            else if (settings.diffusion_flash_attn)
-                flash = module == SDBackendModule::DIFFUSION ? "on" : "off";
+        std::string attn;
+        if (settings.attn_type && *settings.attn_type) {
+            SDBackendAssignment assignment;
+            std::string error;
+            if (!sd_parse_attn_type_assignment(settings.attn_type, &assignment, &error))
+                throw dgl::Error(SD_STATUS_INVALID_ARGUMENT, error);
+            attn = sd_attn_type_for_module(assignment, module);
+        } else {
+            auto flash = module_option(settings.flash_attn_mode, module, sd_parse_flash_attention_assignment);
+            if (flash.empty()) {
+                if (settings.flash_attn)
+                    flash = "on";
+                else if (settings.diffusion_flash_attn)
+                    flash = module == SDBackendModule::DIFFUSION ? "on" : "off";
+            }
+            attn = flash == "on" ? "flash" : flash == "off" ? "off"
+                                                            : "";
+            if (module == SDBackendModule::DIFFUSION && settings.sage_attn)
+                attn = "sage";
         }
-        if (!flash.empty())
-            options["flash_attn_mode"] = flash;
+        if (!attn.empty() && attn != "auto")
+            options["attn_type"] = attn;
         auto conv = module_option(settings.conv_direct_mode, module, sd_parse_conv_direct_assignment);
         if (conv.empty() && (module == SDBackendModule::VAE ? settings.vae_conv_direct : settings.diffusion_conv_direct))
             conv = "on";
@@ -70,8 +83,6 @@ namespace sd::api {
             options["linear_scale"] = settings.linear_scale;
         if (settings.attn_scale)
             options["attn_scale"] = settings.attn_scale;
-        if (module == SDBackendModule::DIFFUSION && settings.sage_attn)
-            options["sage_attn"] = true;
         return options;
     }
 
@@ -198,6 +209,34 @@ namespace sd::api {
                  {"text_options", arguments(text_options)},
                  {"vae_loader", tae ? "load_tae" : "load_vae"},
                  {"vae_options", arguments(vae_options)}}};
+    }
+
+    GenerationProgram preload_program(GenerationContext& context) {
+        auto& model            = context.model;
+        const auto& definition = model.definition(context);
+        const auto& settings   = model.config.context;
+        if (!supports_generation(definition, false) && !supports_generation(definition, true))
+            throw dgl::Error(SD_STATUS_UNSUPPORTED, "this model requires a dedicated DGL workflow");
+
+        const auto components = component_bindings(settings, definition);
+        nlohmann::json fields = components.fields;
+        fields.update(components.values);
+        auto optional_path = [&](const char* name, const std::string& path) {
+            fields["flags"][name] = !path.empty();
+            fields[name]          = path;
+        };
+        optional_path("high_model", text(settings.high_noise_diffusion_model_path));
+        optional_path("negative_model", text(settings.uncond_diffusion_model_path));
+        optional_path("vision", text(settings.clip_vision_path));
+        optional_path("audio_encoder", text(settings.audio_encoder_path));
+        optional_path("control", text(settings.control_net_path));
+        optional_path("preview", settings.tae_preview_only ? text(settings.taesd_path) : "");
+        const auto audio_vae = text(settings.audio_vae_path);
+        optional_path("audio_vae", audio_vae.empty() ? model.embedded_audio_vae : audio_vae);
+        fields["te_options"]      = loader_options(settings, SDBackendModule::TE, definition);
+        fields["aux_vae_options"] = loader_options(settings, SDBackendModule::VAE, definition);
+        fields["control_options"] = loader_options(settings, SDBackendModule::CONTROL_NET, definition);
+        return {render_template("preload", fields), {}};
     }
 
     static GenerationProgram generation_program(GenerationContext& context, const ImageConfig& image, const sd_opt_t* explicit_options, int64_t seed, const VideoConfig* video) {

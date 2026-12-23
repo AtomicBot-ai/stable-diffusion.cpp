@@ -575,7 +575,7 @@ jobs:
         shell: bash
         run: bash _atomic/atomic/ci/apply-patches.sh
       - name: ccache
-        uses: ggml-org/ccache-action@v1.2.21
+        uses: ggml-org/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: release-atomic-${{ matrix.id }}
           max-size: ${{ startsWith(matrix.variant, 'cuda') && '2G' || '1G' }}
@@ -703,7 +703,7 @@ jobs:
         shell: bash
         run: bash _atomic/atomic/ci/apply-patches.sh
       - name: ccache
-        uses: ggml-org/ccache-action@v1.2.21
+        uses: ggml-org/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: release-atomic-win-rocm-x64
           max-size: 2G
@@ -816,7 +816,7 @@ jobs:
         shell: bash
         run: bash _atomic/atomic/ci/apply-patches.sh
       - name: ccache
-        uses: ggml-org/ccache-action@v1.2.21
+        uses: ggml-org/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: release-atomic-win-cpu-arm64
           max-size: 1G
@@ -893,7 +893,7 @@ jobs:
         shell: bash
         run: bash _atomic/atomic/ci/apply-patches.sh
       - name: ccache
-        uses: ggml-org/ccache-action@v1.2.21
+        uses: ggml-org/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           key: release-atomic-win-cuda13-arm64
           max-size: 2G

@@ -143,6 +143,50 @@ VAE::TileDecodeStatus VAE::decode_tiled_gpu(int n_threads,
     const size_t bytes     = ggml_backend_alloc_ctx_tensors_from_buft_size(ctx, ggml_backend_get_default_buffer_type(runtime_backend));
     if (!bytes)
         return TileDecodeStatus::Fallback;
+    auto tile_graph = [&](ggml_tensor* value, const VAETemporalTile& chunk) {
+        return streaming ? build_temporal_tile_graph(value, chunk, config.decode_frames) : build_graph(value, true);
+    };
+    auto resize_output = [&](sd::Tensor<float>& fp32, sd::Tensor<uint8_t>* rgb) {
+        if (rgb) {
+            rgb->resize({colors, w * scale, h * scale, total});
+            if (!video)
+                rgb->squeeze_(3);
+        } else {
+            fp32.resize({w * scale, h * scale, total, colors, 1});
+            if (!video)
+                fp32.squeeze_(2);
+        }
+    };
+    if (auto* recorder = sd::DryRun::active()) {
+        struct DryTileScope {
+            VAE& runner;
+            sd::DryRun& recorder;
+            sd::DryRun::ExternalInput previous;
+            bool x, y;
+            ~DryTileScope() {
+                recorder.external_input = previous;
+                runner.runner_end();
+                runner.set_circular_axes(x, y);
+            }
+        } scope{*this, *recorder, recorder->external_input, circular_x_enabled, circular_y_enabled};
+        set_circular_axes((circular_x || scope.x) && tw >= w, (circular_y || scope.y) && th >= h);
+        if (streaming)
+            free_cache_ctx_and_buffer();
+        // Spatial tiles share a layout. Temporal chunks can differ in length and live caches.
+        sd::DryRun::Fallback host_tiling;
+        for (const auto& chunk : chunks.tiles) {
+            auto get_graph = [&]() {
+                const auto length        = chunk.end - chunk.start;
+                auto* value              = length == tokens ? tile : ggml_new_tensor_4d(compute_ctx, GGML_TYPE_F32, tw, th, length, channels);
+                recorder->external_input = {value, bytes};
+                return tile_graph(value, chunk);
+            };
+            if (!GGMLRunner::compute(get_graph, n_threads, false, true).has_value())
+                return TileDecodeStatus::Fallback;
+        }
+        resize_output(result, packed);
+        return TileDecodeStatus::Success;
+    }
     sd::Tensor<float> fp32;
     sd::Tensor<uint8_t> rgb;
     auto manager = residency_manager.lock();
@@ -160,6 +204,11 @@ VAE::TileDecodeStatus VAE::decode_tiled_gpu(int n_threads,
     buffer.reset(ggml_backend_alloc_ctx_tensors(ctx, runtime_backend));
     if (!buffer)
         return TileDecodeStatus::Fallback;
+    std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)> packed_buffer(nullptr, ggml_backend_buffer_free);
+    std::unique_ptr<sd::VAETileCache> cache;
+    // One tile discovers reusable weights, the second packs them and later tiles reuse them.
+    if (ops->cache && manager && !weight_adapter && !temporal && xs.size() * ys.size() >= 3)
+        cache = ops->cache(runtime_backend, params_ctx);
     struct TileScope {
         VAE& runner;
         DeviceResidencyManager* manager;
@@ -182,18 +231,27 @@ VAE::TileDecodeStatus VAE::decode_tiled_gpu(int n_threads,
 
     if (blend)
         ggml_backend_tensor_set(temporal_weights, weights.data(), 0, ggml_nbytes(temporal_weights));
-    if (packed) {
-        rgb.resize({colors, w * scale, h * scale, total});
-        if (!video)
-            rgb.squeeze_(3);
-    } else {
-        fp32.resize({w * scale, h * scale, total, colors, 1});
-        if (!video)
-            fp32.squeeze_(2);
-    }
+    resize_output(fp32, packed ? &rgb : nullptr);
 
     if (streaming)
         free_cache_ctx_and_buffer();
+
+    auto bind_cache = [&]() {
+        if (!cache->bytes || cache->bytes > ggml_backend_get_max_size(runtime_backend))
+            return false;
+        const size_t live = ggml_backend_buffer_get_size(buffer.get());
+        DeviceMemoryRequest request{runtime_backend, owner, cache->bytes, live, manager->context_vram_limit(runtime_backend)};
+        // Optional packing must never evict weights to make room for a second copy.
+        if (!manager->residency().fits_compute_backend_capacity(request, {}, DeviceMemoryCheck::Inspect))
+            return false;
+        packed_buffer.reset(ggml_backend_alloc_buffer(runtime_backend, cache->bytes));
+        if (!packed_buffer)
+            return false;
+        manager->residency().update_runtime_residency(owner, runtime_backend, live + ggml_backend_buffer_get_size(packed_buffer.get()));
+        cache->bind(ggml_backend_buffer_get_base(packed_buffer.get()));
+        LOG_VERBOSE("VAE tile packed weights %.2f MiB", cache->bytes / 1048576.);
+        return true;
+    };
 
     auto decode_tile = [&](TileSpan x, TileSpan y, int start) -> TileDecodeStatus {
         if (blend) {
@@ -215,7 +273,7 @@ VAE::TileDecodeStatus VAE::decode_tiled_gpu(int n_threads,
                     if (ggml_backend_tensor_alloc(tile->buffer, value, tile->data) != GGML_STATUS_SUCCESS)
                         return nullptr;
                 }
-                auto* graph = streaming ? build_temporal_tile_graph(value, chunk, config.decode_frames) : build_graph(value, true);
+                auto* graph = tile_graph(value, chunk);
                 if (graph)
                     output = ggml_graph_node(graph, -1);
                 return graph;
@@ -248,6 +306,8 @@ VAE::TileDecodeStatus VAE::decode_tiled_gpu(int n_threads,
             };
             if (!GGMLRunner::compute(get_graph, n_threads, false, true, merge).has_value())
                 return last_compute_status() == GGML_STATUS_ALLOC_FAILED ? TileDecodeStatus::Fallback : TileDecodeStatus::Failed;
+            if (cache && !packed_buffer && !bind_cache())
+                cache.reset();
             if (!merged)
                 return TileDecodeStatus::Fallback;
         }

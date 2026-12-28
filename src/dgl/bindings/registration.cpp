@@ -661,7 +661,8 @@ namespace sd::dgl {
              number("scale", 0, 1000), start_sigma, end_sigma, std::move(start_step_fraction), std::move(stop_step_fraction)},
             {Kind::Predictor}, make_slg);
         registry["preview"] = make_operation(
-            {optional("decoder", Kind::VAE), optional("circular_x", Kind::Boolean, false), optional("circular_y", Kind::Boolean, false)},
+            {optional("decoder", Kind::VAE), optional("circular_x", Kind::Boolean, false), optional("circular_y", Kind::Boolean, false),
+             integer("downsample", 1, 8, 1)},
             {Kind::SamplingObserver}, make_preview);
         std::vector<std::string> sample_methods;
         for (int i = 0; i < SAMPLE_METHOD_COUNT; ++i)
@@ -806,6 +807,8 @@ namespace sd::dgl {
         for (const auto* name : {"controlnet::apply", "ip_adapter::apply", "pulid::apply"})
             registry.at(name).model_use = Operation::ModelUse::Capture;
         registry.at("preview").model_use = Operation::ModelUse::Preview;
+        for (const auto* name : {"tensor::save", "image::save", "video::save", "audio::save", "media::save"})
+            registry.at(name).dry_run = [](Values& args, RunState&) { return Value::literal(get_string(args, "path")); };
         for (const auto* name : {"audio_vae_decode", "audio_vae_encode", "detections::detect", "encode_audio", "encode_prompt", "encode_vision",
                                  "ip_adapter::project", "photomaker::apply", "photomaker::encode_images", "photomaker::encode_prompt",
                                  "relayvsr::decode", "sample", "sefi::sample", "upscale", "upscale_latent", "vae_decode", "vae_encode"})

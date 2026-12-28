@@ -112,13 +112,14 @@ namespace sd {
         const char* params_backend{};
         const char* split_mode{};  // weight distribution for multi-device modules: layer (default) or row, or per-module assignments e.g. "diffusion=row"
         bool auto_fit{};
+        bool dry_run{};
         const char* rpc_servers{};
         const char* model_args{};
-        bool disable_segmented_compute{};  // Force monolithic graph execution even when automatic graph cutting would fit memory better
-        bool batched_cfg{};                // Run the conditional and unconditional CFG branches in one batched UNet forward when supported
-        float linear_scale{};              // Override linear input scaling; 0 keeps the model default
-        float attn_scale{};                // Override flash-attention K/V scaling; 0 keeps the model default
-        const char* tokenizer{};           // tokenizer.json path or main=FILE,clip-l=FILE,clip-g=FILE assignments; required for PiD and Lens
+        enum sd_segmented_compute_t segmented_compute {};  // auto: memory-based selection; on: force segmented execution when supported; off: monolithic execution
+        bool batched_cfg{};                                // Run the conditional and unconditional CFG branches in one batched UNet forward when supported
+        float linear_scale{};                              // Override linear input scaling; 0 keeps the model default
+        float attn_scale{};                                // Override flash-attention K/V scaling; 0 keeps the model default
+        const char* tokenizer{};                           // tokenizer.json path or main=FILE,clip-l=FILE,clip-g=FILE assignments; required for PiD and Lens
         bool sage_attn{};
         const char* linear_type{};
         int conditioning_cache_size{};   // Maximum cached conditioning entries per context; 0 disables caching (default: 4)

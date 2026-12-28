@@ -145,15 +145,15 @@ namespace sd::dgl::models {
             case SDAttentionType::SAGE:
             case SDAttentionType::SAGE1:
                 name        = type == SDAttentionType::SAGE ? "SageAttention" : "SageAttention1";
-                requirement = "CUDA 12.0+ and SM80 or newer kernels, or HIP RDNA3/3.5/4 WMMA kernels";
+                requirement = "CUDA 12.0+ and SM80 or newer kernels, HIP RDNA3/3.5/4 WMMA kernels, or compatible Vulkan INT8 and FP16 cooperative matrices";
                 break;
             case SDAttentionType::SAGE2:
                 name        = "SageAttention2";
-                requirement = "CUDA 12.4+ and SM89 or newer kernels, or HIP RDNA4 FP8 WMMA kernels";
+                requirement = "CUDA 12.4+ and SM89 or newer kernels, HIP RDNA4 FP8 WMMA kernels, or Vulkan FP8 cooperative matrices with FP32 accumulation";
                 break;
             case SDAttentionType::SAGE2_PLUS_PLUS:
                 name        = "SageAttention2++";
-                requirement = "CUDA 12.8+ and SM89 or newer kernels (except SM90)";
+                requirement = "CUDA 12.8+ and SM89 or newer kernels (except SM90), or Vulkan FP8 cooperative matrices with FP16 accumulation";
                 break;
             case SDAttentionType::SAGE3:
                 name        = "SageAttention3";
@@ -161,7 +161,7 @@ namespace sd::dgl::models {
                 break;
             case SDAttentionType::INT8:
                 name        = "INT8 attention";
-                requirement = "CUDA 12.0+ and SM75 or newer kernels, or HIP RDNA3/3.5/4 WMMA kernels";
+                requirement = "CUDA 12.0+ and SM75 or newer kernels, HIP RDNA3/3.5/4 WMMA kernels, or compatible Vulkan INT8 and FP16 cooperative matrices";
                 break;
             default:
                 return true;
@@ -308,16 +308,9 @@ namespace sd::dgl::models {
         }
 
         std::vector<float> video_timesteps(static_cast<size_t>(width * height * frames));
-        size_t idx = 0;
-        for (int64_t t = 0; t < frames; ++t) {
-            for (int64_t h = 0; h < height; ++h) {
-                for (int64_t w = 0; w < width; ++w) {
-                    float mask             = denoise_mask.dim() == 5 ? denoise_mask.index(w, h, t, 0, 0)
-                                                                     : denoise_mask.index(w, h, t, 0);
-                    video_timesteps[idx++] = mask * timesteps[0];
-                }
-            }
-        }
+        // The first video channel is contiguous in patchify order, before the packed audio tail.
+        std::transform(denoise_mask.data(), denoise_mask.data() + video_timesteps.size(), video_timesteps.begin(),
+                       [time = timesteps[0]](float mask) { return mask * time; });
         return video_timesteps;
     }
 
